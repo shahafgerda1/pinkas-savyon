@@ -905,7 +905,7 @@ function thumb(r){
   return d ? '<img class="th" src="'+esc(d.img)+'" alt="" loading="lazy">' : '<span class="th">'+esc(r.typeLabel || "")+'</span>';
 }
 function renderMine(){
-  $("pane").innerHTML = '<div class="card"><h2>'+(ME.manager?"כל התרגולים של הצוות":"התרגולים שלי")+'</h2><div id="mine">רגע...</div><div class="msg" id="msg" hidden></div></div>';
+  $("pane").innerHTML = '<div class="card"><h2>'+(ME.manager||ME.approver?"כל התרגולים של הצוות":"התרגולים שלי")+'</h2>'+(ME.approver&&!ME.manager?'<p class="hint">כצוות מוביל אפשר להסיר כל תרגול או מסמך, גם של אחרים. עריכה רק למה שהעלית.</p>':'')+'<div id="mine">רגע...</div><div class="msg" id="msg" hidden></div></div>';
   srv("apiMine", function(rows){
     MINE = rows;
     if(!rows.length){ $("mine").innerHTML = '<p class="hint">עוד לא העלית תרגולים.</p>'; return; }
@@ -916,7 +916,11 @@ function renderMine(){
         (r.week ? '<span class="s">לתרגול השבועי: '+esc(r.week)+'</span>' : '') +
         '<span>'+statusPill(r.status)+(r.status==="פורסם"&&r.approvedBy?' <span class="s">אושר על ידי '+esc(r.approvedBy)+'</span>':'')+'</span>' +
         (r.status==="הוחזר"&&r.note ? '<div class="note"><b>'+esc(r.approvedBy)+':</b> '+esc(r.note)+'</div>' : '') +
-        '<div class="acts"><button class="btn3" onclick="editOne(\''+r.id+'\')">'+(r.status==="הוחזר"?"תיקון ושליחה מחדש":"עריכה")+'</button>' +
+        ((r.docs||[]).length > 1 ? '<div class="s">' + r.docs.map(function(d, i){
+          return '<div>'+esc(d.name || ("מסמך " + (i+1)))+(d.file?' · <a href="'+esc(d.file)+'" target="_blank" rel="noopener">פתיחה</a>':'')+
+            ' <button class="btn3" onclick="delDoc(\''+d.id+'\')">הסרת המסמך</button></div>';
+        }).join("") + '</div>' : '') +
+        '<div class="acts">'+(r.canEdit!==false?'<button class="btn3" onclick="editOne(\''+r.id+'\')">'+(r.status==="הוחזר"?"תיקון ושליחה מחדש":"עריכה")+'</button>':'') +
         '<button class="btn3" onclick="delOne(\''+r.id+'\')">הסרה</button></div>' +
         '</div></div>';
     }).join("");
@@ -933,7 +937,7 @@ function editOne(id){
     '<label class="f">שימו לב<textarea id="eC" maxlength="600">'+esc(r.caution||'')+'</textarea></label>' +
     '<label class="check"><input type="checkbox" id="eH"'+(r.hideName?' checked':'')+'> בלי השם באתר</label>' +
     (!r.mine ? '<p class="hint">'+esc(r.by)+' תקבל מייל עם מה ששונה, ובאתר ייכתב שהתרגול נערך על ידך.</p>' : '') +
-    (r.docs.length ? '<p class="hint">הקבצים: '+r.docs.length+'. להסרת קובץ, הסירו את התרגול והעלו אותו מחדש.</p>' : '') +
+    (r.docs.length > 1 ? '<p class="hint">הקבצים: '+r.docs.length+'. להסרת קובץ אחד יש כפתור "הסרת המסמך" ברשימה.</p>' : '') +
     (back ? '<p class="warn">שמירה תחזיר את התרגול לאישור של הצוות המוביל.</p>' : '') +
     '<div class="msg" id="emsg" hidden></div>' +
     '<div class="row"><button class="btn" onclick="saveOne(\''+id+'\')">'+(back?"שמירה ושליחה לאישור":"שמירה")+'</button>' +
@@ -946,6 +950,11 @@ function saveOne(id){
   if($("eX")) f.text = $("eX").value;
   srv("apiUpdate", function(res){ closeSheet(); renderMine();
     notify(res.pending ? "נשמר, והתרגול חזר לאישור." : "השינוי נשמר."); }, [auth(), id, f]);
+}
+function delDoc(id){
+  askConfirm("המסמך יורד מהפנקס, ושאר המסמכים בתרגול נשארים. הקובץ נשאר בדרייב ואפשר להחזיר אותו.", function(){
+    srv("apiDeleteDoc", function(res){ renderMine(); notify(res && res.left ? "המסמך הוסר." : "המסמך הוסר, ואיתו התרגול."); }, [auth(), id]);
+  }, {title:"להסיר את המסמך?", yes:"להסיר"});
 }
 function delOne(id){
   askConfirm("התרגול יורד מהאתר. הקבצים נשארים בדרייב ואפשר להחזיר אותם.", function(){
