@@ -520,11 +520,22 @@ function svApply(id, o){
    שלב שהצוות המוביל בחר לו תרגולים מציג רק אותם; שלב שלא נבחר מציג לפי הנושאים שלו. */
 function svAlias(id){ var t = svTopic(id); if(!t) return id; var s = SV.D.topics.filter(function(x){ return x.title === t.title && x.id !== id; })[0]; return s ? s.id : id; }
 function svInTopics(p, ids){ return [p.topic].concat(p.also || []).some(function(a){ return ids.indexOf(a) >= 0; }) || ids.indexOf(svAlias(p.topic)) >= 0; }
-function svStepList(s){
+/* שלב שמציג גם תרגולים של שלבים אחרים (27.11.2026): "לראות את האור" (6) מציג גם את הכרת הטוב (8, 18). אותו קבוע כמו STEP_ALSO ב-index.html */
+var SV_ALSO = {6:[8,18]};
+function svStepOwn(s){
   if(s.practices.length) return s.practices.map(svPr).filter(Boolean);
   return SV.D.practices.filter(function(p){ return svInTopics(p, s.topics || []); });
 }
-function svInStep(p, s){ return s.practices.length ? s.practices.indexOf(p.id) >= 0 : svInTopics(p, s.topics || []); }
+function svOwnIn(p, s){ return s.practices.length ? s.practices.indexOf(p.id) >= 0 : svInTopics(p, s.topics || []); }
+function svInherited(p, s){
+  return (SV_ALSO[s.i] || []).some(function(i){ var t = MH.steps.filter(function(x){ return x.i === i; })[0]; return t && svOwnIn(p, t); });
+}
+function svStepList(s){
+  var l = svStepOwn(s).slice();
+  (SV_ALSO[s.i] || []).forEach(function(i){ var t = MH.steps.filter(function(x){ return x.i === i; })[0]; if(t) svStepOwn(t).forEach(function(p){ if(l.indexOf(p) < 0) l.push(p); }); });
+  return l;
+}
+function svInStep(p, s){ return svOwnIn(p, s) || svInherited(p, s); }
 function svStepsOf(p){ return MH ? MH.steps.filter(function(s){ return svInStep(p, s); }) : []; }
 function svOpen(id){
   var p = svPr(id); if(!p) return;
@@ -540,9 +551,9 @@ function svOpen(id){
       (MH.domains || []).map(function(d){
         var ss = MH.steps.filter(function(s){ return s.domain === d.domain; }); if(!ss.length) return '';
         return '<b style="font-size:14px;margin-top:6px">'+esc(d.domain)+'</b>' + ss.map(function(s){
-          var on = svInStep(p, s), auto = !s.practices.length;
-          return '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" value="'+s.i+'"'+(on?' checked':'')+'> '+esc(s.title) +
-            (auto && on ? ' <span class="sub" style="font-size:13px">(לפי הנושא)</span>' : '') + '</label>';
+          var own = svOwnIn(p, s), inh = !own && svInherited(p, s), on = own || inh, auto = !s.practices.length;
+          return '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" value="'+s.i+'"'+(on?' checked':'')+(inh?' disabled':'')+'> '+esc(s.title) +
+            (inh ? ' <span class="sub" style="font-size:13px">(אוטומטית, מהכרת הטוב)</span>' : (auto && on ? ' <span class="sub" style="font-size:13px">(לפי הנושא)</span>' : '')) + '</label>';
         }).join("");
       }).join("") + '</div>' +
       '<p class="sub" style="margin:0;font-size:13px">בשלב שעוד לא בחרו לו תרגולים, הפנקס מציג לפי הנושאים. סימון בשלב כזה שומר בו את כל מה שמופיע בו היום, ומוסיף או מוריד רק את הפריט הזה.</p>';
@@ -578,8 +589,9 @@ function svStepChanges(p){
   var want = {}; [].slice.call(document.querySelectorAll("#svS input:checked")).forEach(function(x){ want[x.value] = 1; });
   var out = [];
   MH.steps.forEach(function(s){
-    var was = svInStep(p, s), now = !!want[s.i]; if(was === now) return;
-    var ids = svStepList(s).map(function(x){ return x.id; });
+    var was = svOwnIn(p, s), now = !!want[s.i]; if(svInherited(p, s) && !was) return;  /* מה שנכנס אוטומטית אינו נשמר ואינו משתנה כאן */
+    if(was === now) return;
+    var ids = svStepOwn(s).map(function(x){ return x.id; });
     if(now) ids.push(p.id); else ids = ids.filter(function(x){ return x !== p.id; });
     out.push({s:s, practices:ids});
   });

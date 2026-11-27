@@ -755,9 +755,17 @@ const STEPS = []; MAHALACH.forEach(d=>d.steps.forEach(st=>{ st.i = STEPS.length 
 let MH_LIVE = {};
 function stepLive(st){ return MH_LIVE[st.i] || null; }
 function stepChosen(st){ const l = stepLive(st); return !!(l && l.practices && l.practices.length); }
-function stepPractices(st){
+function stepOwn(st){
   if(stepChosen(st)) return stepLive(st).practices.map(byId).filter(Boolean);
   return D.practices.filter(p=>st.topics.some(id=>inTopic(p,id)) || st.topics.includes(topicAlias(p.topic)));
+}
+/* שלב שמציג גם את התרגולים של שלבים אחרים (27.11.2026, בקשת שחף): כל מה שיש ב"הכרת הטוב" (שלב 8) וב"הכרת הטוב ברגעי מורכבות וקושי" (שלב 18)
+   מופיע גם ב"לראות את האור" (שלב 6), אוטומטית וגם למה שיתווסף להם בהמשך. המפתח הוא מספר השלב. ⚠️ אותו קבוע ב-team.html (SV_ALSO). */
+const STEP_ALSO = {6:[8,18]};
+function stepPractices(st){
+  const l = stepOwn(st).slice();
+  (STEP_ALSO[st.i] || []).forEach(i=>{ const s = stepOf(i); if(s) stepOwn(s).forEach(p=>{ if(!l.includes(p)) l.push(p); }); });
+  return l;
 }
 const MONTH_NAME = {9:'ספטמבר',10:'אוקטובר',11:'נובמבר',12:'דצמבר',1:'ינואר',2:'פברואר',3:'מרץ',4:'אפריל',5:'מאי',6:'יוני',7:'יולי',8:'אוגוסט'};
 /* החודש נגזר מהשיבוץ לשבוע (4.11.2026, בקשת חן): שלב ששובץ מקבל כל חודש ששבוע שלו נוגע בו, גם כשלב נוסף.
