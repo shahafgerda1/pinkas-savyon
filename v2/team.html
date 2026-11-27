@@ -429,49 +429,84 @@ function render(){
    לחיצה על פריט פותחת אותו במלואו, ושם אפשר לשנות סוג ונושאים. השינוי נשמר בלשונית `סיווג`
    בגיליון התוספות (apiSivugSave), והאתר מחיל אותו על data-v2.js (applySivug ב-index.html).
    SV.base הוא הסיווג שבקובץ, לפני השינויים, כדי שאפשר יהיה לחזור אליו. */
-var SV = {pick:"", q:"", base:null, ov:{}, ovErr:false};
+var SV = {pick:"", q:"", base:null, ov:{}, ovErr:false, D:null, ready:false};
 /* מקלידים בלי לאבד את הפוקוס: מציירים מחדש אחרי הפסקה קצרה ומחזירים את הסמן לסוף */
 function svType(v){
   SV.q = v; clearTimeout(svType.t);
   svType.t = setTimeout(function(){ svDraw(); var i = $("svQ"); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250);
 }
 var SV_LABEL = {page:"דף להקרנה", audio:"הקלטה", write:"תרגול כתוב", activity:"פעילות", deck:"מצגת"};
+/* 27.11.2026, בקשת שחף ("אני רוצה שתראה הכל"): ברירת המחדל היא כל הפנקס, כולל מה שהצוות העלה.
+   השבועות בנויים היום על שלבי המהלך, ולכן שבוע מציג את התרגולים של השלב, כמו באתר (stepPractices).
+   SV.D הוא עותק משלנו של נתוני האתר, כי לשונית המהלך טוענת את data-v2.js מחדש ומחליפה את window.PINKAS. */
 function renderSivug(){
-  $("pane").innerHTML = '<div class="card"><h2>בדיקת סיווג</h2><p class="sub">איך כל פריט מסווג ולאילו נושאים הוא משויך. לוחצים על פריט כדי לראות אותו במלואו ולשנות את הסיווג.</p><div id="sv">רגע...</div></div>';
-  /* השבועות מהרשימה החיה (4.11.2026). עד שהיא חוזרת, או אם נכשלה, הבורר נשען על הקובץ */
-  if(!WK) srv("apiWeeks", function(d){
-    WK = d;
-    if(!SV.base) return;
-    if(SV.pick.indexOf("w:") === 0 && !d.weeks.some(function(w){ return "w:" + w.from === SV.pick; })) SV.pick = "";
-    svDraw();
-  }, [auth()], function(){});
-  if(window.PINKAS && window.PINKAS.practices && SV.base) return svDraw();
+  $("pane").innerHTML = '<div class="card"><h2>בדיקת סיווג</h2><p class="sub">איך כל פריט מסווג, לאילו נושאים הוא משויך ובאילו תרגולים שבועיים הוא מופיע. לוחצים על פריט כדי לראות אותו במלואו ולשנות.</p><div id="sv">רגע, טוען את כל הפנקס...</div></div>';
+  if(!WK) srv("apiWeeks", function(d){ WK = d; if(SV.ready) svDraw(); }, [auth()], function(){});
+  if(SV.ready) return svDraw();
   var s = document.createElement("script");
   s.src = PK_BASE + "data-v2.js?d=" + new Date().toISOString().slice(0,13);
   s.onload = svLoadOv;
   s.onerror = function(){ var el = $("sv"); if(el) el.innerHTML = '<div class="msg err">לא הצלחתי לטעון את נתוני הפנקס.</div>'; };
   document.head.appendChild(s);
 }
-/* הסיווג שבקובץ נשמר בצד, ואז נטענים השינויים מהמרחב ומוחלים כמו באתר */
+/* הסיווג שבקובץ נשמר בצד. אחריו נטענים במקביל: התוספות של הצוות, השינויים מהמרחב והמהלך השנתי */
 function svLoadOv(){
   var D = window.PINKAS;
   if(!D || !D.practices) return svDraw();
+  SV.D = D;
   SV.base = {};
   D.practices.forEach(function(p){ SV.base[p.id] = {type:p.type, topic:p.topic, door:p.door, also:(p.also||[]).slice()}; });
-  var cb = "__svOv" + Date.now(), s = document.createElement("script"), done = false;
-  var fin = function(items, err){
-    if(done) return; done = true; delete window[cb]; SV.ovErr = !!err; SV.ov = {};
+  var left = 3, items = {}, done = false;
+  var fin = function(){
+    if(done) return; done = true;
+    SV.ov = {};
     Object.keys(items || {}).forEach(function(id){ if(svApply(id, items[id])) SV.ov[id] = items[id]; });
-    svDraw();
+    SV.ready = true; svDraw();
   };
-  window[cb] = function(d){ fin(d && d.items, false); };
-  s.onerror = function(){ fin({}, true); };
-  setTimeout(function(){ fin({}, true); }, 15000);
-  s.src = GAS + "?api=sivug&callback=" + cb + "&n=" + Date.now();
-  document.body.appendChild(s);
+  var one = function(){ if(--left <= 0) fin(); };
+  setTimeout(function(){ if(!done){ SV.ovErr = true; fin(); } }, 20000);
+  /* התוספות שפורסמו, באותו מבנה שהאתר בונה מהן (applyAdds ב-index.html) */
+  var ca = "__svAdds" + Date.now(), sa = document.createElement("script");
+  window[ca] = function(rows){ delete window[ca]; svAddRows(rows); one(); };
+  sa.onerror = function(){ SV.ovErr = true; one(); };
+  sa.src = GAS + "?api=additions&v=2&callback=" + ca + "&n=" + Date.now();
+  document.body.appendChild(sa);
+  var cb = "__svOv" + Date.now(), so = document.createElement("script");
+  window[cb] = function(d){ delete window[cb]; items = (d && d.items) || {}; one(); };
+  so.onerror = function(){ SV.ovErr = true; one(); };
+  so.src = GAS + "?api=sivug&callback=" + cb + "&n=" + Date.now();
+  document.body.appendChild(so);
+  if(MH) one();
+  else srv("apiMahalach", function(d){ MH = d; MH.steps.forEach(function(s){ s._saved = mhCopy(s); }); one(); }, [auth()], function(){ one(); });
 }
-function svTopic(id){ return (window.PINKAS.topics || []).filter(function(t){ return t.id === id; })[0]; }
-function svPr(id){ return window.PINKAS.practices.filter(function(p){ return p.id === id; })[0]; }
+function svAddRows(rows){
+  var D = SV.D, wDoor = {w1:1,w2:2,w3:3,w4:4,w5:5,w6:6};
+  (rows || []).forEach(function(a){
+    if(!a || !a.id || svPr(a.id)) return;
+    var door = Number(a.door) || wDoor[a.world]; if(!door) return;
+    var staffTopic = /^staff_d/.test(a.topicId || ""), tTitle = a.topicTitle || "מהצוות";
+    var t = staffTopic
+      ? D.topics.filter(function(x){ return x.door === door && x.staffOf === a.topicId && x.title === tTitle; })[0]
+      : (svTopic(a.topicId) || D.topics.filter(function(x){ return a.topicTitle && x.title === a.topicTitle; })[0]);
+    if(!t){
+      var id = a.topicId || ("staff_d" + door);
+      if(staffTopic) for(var i = 2; svTopic(id); i++) id = a.topicId + "_" + i;
+      t = {id:id, title:tTitle, door:door, description:"", staffOf: staffTopic ? a.topicId : ""};
+      D.topics.push(t);
+    }
+    var docs = (a.docs || []).filter(function(d){ return d && (d.img || d.file); });
+    var type = a.type || ((docs.length ? docs.every(function(d){ return d.kind === "מצגת"; }) : !!a.file) ? "deck" : "page");
+    var lines = String(a.text || "").split(/\n+/).map(function(x){ return x.trim(); }).filter(Boolean);
+    var full = !a.text ? {} : (type === "activity" && lines.length > 1 ? {steps:lines} : {text:a.text});
+    var p = {id:a.id, door:door, topic:t.id, type:type, title:a.title || "", what:a.explanation || "",
+             img:a.img || "", file:a.file || (docs[0] && docs[0].file) || "", docs: docs.length > 1 ? docs : null,
+             full:full, layer:a.layer || "", minutes:a.minutes || "", note:a.note || "", by:a.by || "", fromStaff:true};
+    D.practices.push(p);
+    SV.base[p.id] = {type:p.type, topic:p.topic, door:p.door, also:[]};
+  });
+}
+function svTopic(id){ return ((SV.D || {}).topics || []).filter(function(t){ return t.id === id; })[0]; }
+function svPr(id){ return ((SV.D || {}).practices || []).filter(function(p){ return p.id === id; })[0]; }
 /* o = {type, topic, also} או null (חזרה לקובץ). אותו כלל כמו applySivug באתר. */
 function svApply(id, o){
   var p = svPr(id), b = SV.base[id]; if(!p || !b) return false;
@@ -481,15 +516,40 @@ function svApply(id, o){
   if(also.length) p.also = also; else delete p.also;
   return true;
 }
+/* ── שלבי המהלך: אותו כלל כמו stepPractices באתר ──
+   שלב שהצוות המוביל בחר לו תרגולים מציג רק אותם; שלב שלא נבחר מציג לפי הנושאים שלו. */
+function svAlias(id){ var t = svTopic(id); if(!t) return id; var s = SV.D.topics.filter(function(x){ return x.title === t.title && x.id !== id; })[0]; return s ? s.id : id; }
+function svInTopics(p, ids){ return [p.topic].concat(p.also || []).some(function(a){ return ids.indexOf(a) >= 0; }) || ids.indexOf(svAlias(p.topic)) >= 0; }
+function svStepList(s){
+  if(s.practices.length) return s.practices.map(svPr).filter(Boolean);
+  return SV.D.practices.filter(function(p){ return svInTopics(p, s.topics || []); });
+}
+function svInStep(p, s){ return s.practices.length ? s.practices.indexOf(p.id) >= 0 : svInTopics(p, s.topics || []); }
+function svStepsOf(p){ return MH ? MH.steps.filter(function(s){ return svInStep(p, s); }) : []; }
 function svOpen(id){
   var p = svPr(id); if(!p) return;
   var F = p.full || {}, o = SV.ov[id], b = SV.base[id] || {};
   var img = p.img ? new URL(p.img, PK_BASE).href : "", file = p.file ? new URL(p.file, PK_BASE).href : "";
   var para = function(k, v){ return v ? '<p style="margin:6px 0"><b>'+k+':</b> '+esc(v)+'</p>' : ""; };
-  var tps = window.PINKAS.topics.slice().sort(function(a,c){ return a.title.localeCompare(c.title, "he"); });
+  var tps = SV.D.topics.slice().sort(function(a,c){ return a.title.localeCompare(c.title, "he"); });
   var also = p.also || [];
+  var box = 'display:flex;flex-direction:column;gap:2px;max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px';
+  var stepsHtml = '';
+  if(MH){
+    stepsHtml = '<span class="sub">מופיע בתרגולים השבועיים, כלומר בשלבי המהלך (אפשר כמה)</span><div id="svS" style="'+box+'">' +
+      (MH.domains || []).map(function(d){
+        var ss = MH.steps.filter(function(s){ return s.domain === d.domain; }); if(!ss.length) return '';
+        return '<b style="font-size:14px;margin-top:6px">'+esc(d.domain)+'</b>' + ss.map(function(s){
+          var on = svInStep(p, s), auto = !s.practices.length;
+          return '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" value="'+s.i+'"'+(on?' checked':'')+'> '+esc(s.title) +
+            (auto && on ? ' <span class="sub" style="font-size:13px">(לפי הנושא)</span>' : '') + '</label>';
+        }).join("");
+      }).join("") + '</div>' +
+      '<p class="sub" style="margin:0;font-size:13px">בשלב שעוד לא בחרו לו תרגולים, הפנקס מציג לפי הנושאים. סימון בשלב כזה שומר בו את כל מה שמופיע בו היום, ומוסיף או מוריד רק את הפריט הזה.</p>';
+  }
   var h = '<div style="display:flex;flex-direction:column;gap:6px;padding-top:6px">' +
     (p.what ? '<p class="sub" style="margin:0">'+esc(p.what)+'</p>' : '') +
+    (p.fromStaff ? '<p class="sub" style="margin:0">הועלה על ידי הצוות'+(p.by?' · '+esc(p.by):'')+(p.docs?' · '+p.docs.length+' מסמכים':'')+'</p>' : '') +
     (img ? '<img src="'+esc(img)+'" alt="" style="max-width:100%;border-radius:12px;border:1px solid var(--line)">' : '') +
     (file ? '<a class="btn2" href="'+esc(file)+'" target="_blank" rel="noopener">לפתיחת הקובץ</a>' : '') +
     para("מטרה", F.goal) + para("הכנה", F.prep) +
@@ -499,37 +559,70 @@ function svOpen(id){
     '<p class="sub" style="margin:0">'+[p.layer, p.minutes ? p.minutes+" דק׳" : "", p.voice].filter(Boolean).map(esc).join(" · ")+'</p>' +
     '<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:10px;display:flex;flex-direction:column;gap:8px">' +
     '<h3 style="margin:0;font-size:17px">הסיווג</h3>' +
-    (o ? '<p class="sub" style="margin:0">שונה במרחב על ידי '+esc(o.by||"")+(o.updated?' · '+esc(o.updated):'')+'. בקובץ המקורי: '+esc(SV_LABEL[b.type]||b.type)+', '+esc((svTopic(b.topic)||{}).title||"")+'.</p>' : '') +
+    (o ? '<p class="sub" style="margin:0">שונה במרחב על ידי '+esc(o.by||"")+(o.updated?' · '+esc(o.updated):'')+'. במקור: '+esc(SV_LABEL[b.type]||b.type)+', '+esc((svTopic(b.topic)||{}).title||"")+'.</p>' : '') +
     '<label class="sub" for="svT">סוג</label><select id="svT" class="svsel">' + Object.keys(SV_LABEL).map(function(k){ return '<option value="'+k+'"'+(p.type===k?' selected':'')+'>'+SV_LABEL[k]+'</option>'; }).join("") + '</select>' +
     '<label class="sub" for="svH">נושא הבית</label><select id="svH" class="svsel">' + tps.map(function(t){ return '<option value="'+t.id+'"'+(p.topic===t.id?' selected':'')+'>'+esc(t.title)+'</option>'; }).join("") + '</select>' +
-    '<span class="sub">מופיע גם בנושאים</span><div id="svA" style="display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px">' +
+    '<span class="sub">מופיע גם בנושאים (אפשר כמה)</span><div id="svA" style="'+box+'">' +
       tps.map(function(t){ return '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" value="'+t.id+'"'+(also.indexOf(t.id)>=0?' checked':'')+'> '+esc(t.title)+'</label>'; }).join("") + '</div>' +
+    stepsHtml +
     '<p class="sub" style="margin:0;font-size:13px">"דף להקרנה" הוא תמונה או קובץ, "פעילות" היא שלבים, "תרגול כתוב" הוא טקסט שמקריאים. השינוי מגיע לאתר תוך כשתי דקות.</p>' +
     '<div class="msg" id="emsg" hidden></div>' +
-    '<div class="row"><button class="btn" id="svSave" onclick="svSave(\''+esc(id)+'\')">שמירת הסיווג</button>' +
+    '<div class="row"><button class="btn" id="svSave" onclick="svSave(\''+esc(id)+'\')">שמירה</button>' +
     (o ? '<button class="btn2" onclick="svSave(\''+esc(id)+'\', true)">חזרה לסיווג המקורי</button>' : '') + '</div>' +
     '</div></div>';
   openSheet(p.title, h);
 }
+/* שינויי שלבים: לכל שלב שהסימון בו השתנה, מצב השלב כולו (כמו בלשונית המהלך) */
+function svStepChanges(p){
+  if(!MH || !$("svS")) return [];
+  var want = {}; [].slice.call(document.querySelectorAll("#svS input:checked")).forEach(function(x){ want[x.value] = 1; });
+  var out = [];
+  MH.steps.forEach(function(s){
+    var was = svInStep(p, s), now = !!want[s.i]; if(was === now) return;
+    var ids = svStepList(s).map(function(x){ return x.id; });
+    if(now) ids.push(p.id); else ids = ids.filter(function(x){ return x !== p.id; });
+    out.push({s:s, practices:ids});
+  });
+  return out;
+}
 function svSave(id, reset){
   var p = svPr(id), b = SV.base[id]; if(!p || !b) return;
-  var data = null;
+  var data = null, sivugDirty = true;
   if(!reset){
     var topic = $("svH").value;
     var also = [].slice.call(document.querySelectorAll("#svA input:checked")).map(function(x){ return x.value; }).filter(function(x){ return x !== topic; });
     data = {type:$("svT").value, topic:topic, also:also};
-    /* אותו סיווג כמו בקובץ: אין מה לשמור, ושורה קיימת נמחקת */
-    var same = data.type === b.type && data.topic === b.topic && also.slice().sort().join() === (b.also||[]).slice().sort().join();
-    if(same) data = null;
-    if(!data && !SV.ov[id]){ closeSheet(); return; }
+    var key = function(x){ return x.type + "|" + x.topic + "|" + (x.also || []).slice().sort().join(); };
+    sivugDirty = key(data) !== key({type:p.type, topic:p.topic, also:p.also});
+    /* אותו סיווג כמו במקור: אין שורה, ושורה קיימת נמחקת */
+    if(key(data) === key(b)) data = null;
+    if(sivugDirty && !data && !SV.ov[id]) sivugDirty = false;
   }
+  var steps = reset ? [] : svStepChanges(p);
+  if(!sivugDirty && !steps.length){ closeSheet(); return; }
   var btn = $("svSave"); if(btn){ btn.disabled = true; btn.textContent = "שומר..."; }
+  var fail = function(e){ if(btn){ btn.disabled = false; btn.textContent = "שמירה"; } showErr(e); };
+  var saveSteps = function(k){
+    if(k >= steps.length){
+      closeSheet(); svDraw();
+      notify(reset ? "חזר לסיווג המקורי." : "נשמר. באתר זה יופיע תוך כשתי דקות.");
+      return;
+    }
+    var c = steps[k], s = c.s;
+    var payload = {months:s.months, practices:c.practices, starter: c.practices.indexOf(s.starter) >= 0 ? s.starter : "",
+                   missing:s.missing, note:s.note, leadNote:s.leadNote};
+    srv("apiMahalachSave", function(){
+      s.practices = c.practices; s.starter = payload.starter;
+      s._saved = mhCopy(s);
+      saveSteps(k + 1);
+    }, [auth(), s.i, payload], fail);
+  };
+  if(!sivugDirty) return saveSteps(0);
   srv("apiSivugSave", function(r){
     svApply(id, data);
     if(data){ data.by = r.by; data.updated = r.updated; SV.ov[id] = data; } else delete SV.ov[id];
-    closeSheet(); svDraw();
-    notify(data ? "הסיווג נשמר. באתר הוא יופיע תוך כשתי דקות." : "חזר לסיווג המקורי.");
-  }, [auth(), id, data, p.title], function(e){ if(btn){ btn.disabled = false; btn.textContent = "שמירת הסיווג"; } showErr(e); });
+    saveSteps(0);
+  }, [auth(), id, data, p.title], fail);
 }
 function svFlags(p, topic){
   var f = [], full = p.full || {}, steps = full.steps && full.steps.length;
@@ -545,29 +638,31 @@ function svFlags(p, topic){
 }
 function svDraw(){
   var el = $("sv"); if(!el) return;
-  var D = window.PINKAS;
+  var D = SV.D;
   if(!D || !D.practices){ el.innerHTML = '<div class="msg err">לא הצלחתי לטעון את נתוני הפנקס.</div>'; return; }
   var T = {}; D.topics.forEach(function(t){ T[t.id] = t; });
   var topic = function(id){ return T[id]; };
   var tname = function(id){ return T[id] ? T[id].title : "(נושא לא קיים)"; };
   var weeks = (WK && WK.weeks) || D.weekly || [], today = new Date().toISOString().slice(0,10);
-  if(!SV.pick){
-    var cur = weeks.filter(function(w){ return w.from <= today && today <= w.to; })[0];
-    SV.pick = cur ? "w:" + cur.from : (weeks[0] ? "w:" + weeks[0].from : "all");
-  }
+  if(!SV.pick) SV.pick = "all";
   var dm = function(s){ var p = s.split("-"); return Number(p[2]) + "." + Number(p[1]); };
-  /* שבוע הוא נושא אחד (topic) או שלב במהלך השנתי עם כמה נושאים (topics, 14.10.2026) */
-  var wTopics = function(w){ return w.topics || (w.topic ? [w.topic] : []); };
-  var inAny = function(p, ids){ return ids.indexOf(p.topic) >= 0 || (p.also||[]).some(function(a){ return ids.indexOf(a) >= 0; }); };
+  var stepById = function(i){ return MH ? MH.steps.filter(function(s){ return s.i === i; })[0] : null; };
+  /* שבוע הוא שלב במהלך (step, ועוד שלבים ב-more) או נושא (topic, או נושא ב-more) */
+  var wSteps = function(w){ return [w.step].concat((w.more || []).filter(function(m){ return typeof m === "number"; })).map(stepById).filter(Boolean); };
+  var wTopics = function(w){ return (w.topics || (w.topic ? [w.topic] : [])).concat((w.more || []).filter(function(m){ return typeof m === "string"; })); };
   var sel = function(v){ return SV.pick === v ? " selected" : ""; };
-  var opts = '<optgroup label="לפי שבוע">' + weeks.map(function(w){
-    var tag = w.from <= today && today <= w.to ? " (השבוע)" : (w.from > today ? " (בהמשך)" : "");
-    return '<option value="w:'+w.from+'"'+sel("w:"+w.from)+'>שבוע '+dm(w.from)+'-'+dm(w.to)+': '+esc(WK && w.step ? wkLabel(w).t : (w.title || tname(w.topic)))+tag+'</option>';
-  }).join("") + '</optgroup><optgroup label="לפי נושא">' +
+  var opts = '<optgroup label="כל הפנקס"><option value="all"'+sel("all")+'>הכול</option><option value="staff"'+sel("staff")+'>רק מה שהצוות העלה</option><option value="flag"'+sel("flag")+'>רק פריטים חשודים</option></optgroup>' +
+    '<optgroup label="לפי שבוע">' + weeks.map(function(w){
+      var tag = w.from <= today && today <= w.to ? " (השבוע)" : (w.from > today ? " (בהמשך)" : "");
+      var st = w.step ? stepById(w.step) : null;
+      return '<option value="w:'+w.from+'"'+sel("w:"+w.from)+'>שבוע '+dm(w.from)+'-'+dm(w.to)+': '+esc(w.title || (st ? st.title : tname(w.topic)))+tag+'</option>';
+    }).join("") + '</optgroup>' +
+    (MH ? '<optgroup label="לפי שלב במהלך">' + MH.steps.map(function(s){
+      return '<option value="s:'+s.i+'"'+sel("s:"+s.i)+'>'+esc(s.domain)+': '+esc(s.title)+'</option>'; }).join("") + '</optgroup>' : '') +
+    '<optgroup label="לפי נושא">' +
     D.topics.slice().sort(function(a,b){ return a.title.localeCompare(b.title, "he"); }).map(function(t){
       return '<option value="t:'+t.id+'"'+sel("t:"+t.id)+'>'+esc(t.title)+'</option>';
-    }).join("") + '</optgroup><optgroup label="כל הפנקס">' +
-    '<option value="flag"'+sel("flag")+'>רק פריטים חשודים</option><option value="all"'+sel("all")+'>הכול</option></optgroup>';
+    }).join("") + '</optgroup>';
   var list, q = (SV.q || "").trim();
   if(q){
     /* חיפוש לפי שם, בכל הפנקס: שם התרגול, או שם נושא שהוא בו (למשל "כוחה של מילה") */
@@ -576,32 +671,43 @@ function svDraw(){
     });
   } else if(SV.pick.indexOf("w:") === 0){
     var w = weeks.filter(function(x){ return "w:" + x.from === SV.pick; })[0];
-    list = w ? D.practices.filter(function(p){ return inAny(p, wTopics(w)); }) : [];
+    list = !w ? [] : D.practices.filter(function(p){
+      return wSteps(w).some(function(s){ return svInStep(p, s); }) || (wTopics(w).length > 0 && svInTopics(p, wTopics(w)));
+    });
+  } else if(SV.pick.indexOf("s:") === 0){
+    var s = stepById(Number(SV.pick.slice(2)));
+    list = s ? svStepList(s) : [];
   } else if(SV.pick.indexOf("t:") === 0){
-    list = D.practices.filter(function(p){ return inAny(p, [SV.pick.slice(2)]); });
+    list = D.practices.filter(function(p){ return svInTopics(p, [SV.pick.slice(2)]); });
+  } else if(SV.pick === "staff"){
+    list = D.practices.filter(function(p){ return p.fromStaff; });
   } else list = D.practices;
   var rows = list.map(function(p){ return {p:p, f:svFlags(p, topic)}; });
   var bad = rows.filter(function(r){ return r.f.length; }).length;
   if(SV.pick === "flag") rows = rows.filter(function(r){ return r.f.length; });
   var cnt = {}; list.forEach(function(p){ var k = SV_LABEL[p.type] || p.type; cnt[k] = (cnt[k]||0) + 1; });
-  var h = '<label class="sub" for="svPick">מה לבדוק</label>' +
+  var h = '<label class="sub" for="svPick">מה להציג</label>' +
     '<select id="svPick" onchange="SV.pick=this.value;SV.q=\'\';svDraw()" style="min-height:44px;font:inherit;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:#fff;max-width:100%">'+opts+'</select>' +
     '<label class="sub" for="svQ">או חיפוש לפי שם</label>' +
-    '<input id="svQ" type="search" value="'+esc(q)+'" placeholder="למשל: כוחה של מילה" oninput="svType(this.value)" style="min-height:44px;font:inherit;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:#fff;max-width:100%">' +
+    '<input id="svQ" type="search" value="'+esc(q)+'" placeholder="למשל: האור שבי" oninput="svType(this.value)" style="min-height:44px;font:inherit;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:#fff;max-width:100%">' +
     '<p class="sub">'+(q ? 'חיפוש "'+esc(q)+'": ' : '')+list.length+' פריטים · '+Object.keys(cnt).map(function(k){ return k+' '+cnt[k]; }).join(" · ") +
-    ' · <b style="color:'+(bad?'var(--bad)':'var(--ok)')+'">'+(bad ? bad+' חשודים' : 'אין פריטים חשודים')+'</b></p>';
+    (bad ? ' · <b style="color:var(--bad)">'+bad+' חשודים</b>' : '') + '</p>';
   h += rows.map(function(r){
     var p = r.p;
     var o = SV.ov[p.id];
+    var st = svStepsOf(p).map(function(s){ return esc(s.title); });
     return '<button type="button" class="svrow" onclick="svOpen(\''+esc(p.id)+'\')" style="border-color:'+(r.f.length?'var(--bad)':'var(--line)')+'">' +
       '<span style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="pill '+(r.f.length?'back':'live')+'">'+esc(SV_LABEL[p.type]||p.type)+'</span><b>'+esc(p.title)+'</b>' +
+      (p.fromStaff ? '<span class="pill wait">מהצוות'+(p.docs?' · '+p.docs.length+' מסמכים':'')+'</span>' : '') +
       (o ? '<span class="pill wait">שונה במרחב · '+esc(o.by||"")+'</span>' : '') + '<span class="svgo">לצפייה ולשינוי ←</span></span>' +
       '<span class="sub">נושא הבית: '+esc(tname(p.topic)) + ((p.also||[]).length ? ' · גם ב: '+p.also.map(function(a){ return esc(tname(a)); }).join(", ") : "")+'</span>' +
+      (st.length ? '<span class="sub">בתרגול השבועי: '+st.join(", ")+'</span>' : '') +
       r.f.map(function(x){ return '<span style="color:var(--bad);font-size:14px">⚠ '+esc(x)+'</span>'; }).join("") +
       '</button>';
-  }).join("") || '<p class="sub">אין מה להציג.</p>';
-  if(SV.ovErr) h += '<p class="sub" style="color:var(--bad)">לא הצלחתי לטעון את השינויים שנעשו במרחב, ולכן מוצג הסיווג המקורי.</p>';
-  h += '<p class="sub" style="font-size:13px">תרגולים שהצוות העלה דרך "תרגול חדש" אינם כאן: הם בלשונית "לאישור".</p>';
+  }).join("") || '<p class="sub">אין פריטים בבחירה הזאת.</p>';
+  if(SV.ovErr) h += '<p class="sub" style="color:var(--bad)">לא הצלחתי לטעון חלק מהנתונים (שינויי סיווג או תוספות הצוות). כדאי לרענן את הדף.</p>';
+  if(!MH) h += '<p class="sub" style="color:var(--bad)">המהלך השנתי לא נטען, ולכן אי אפשר לראות או לשנות באילו תרגולים שבועיים פריט מופיע.</p>';
+  h += '<p class="sub" style="font-size:13px">תרגולים שהצוות העלה ועוד ממתינים לאישור אינם כאן: הם בלשונית "לאישור".</p>';
   el.innerHTML = h;
 }
 function go(t){
