@@ -1863,21 +1863,20 @@ function drawFeedback(){
     '<div class="use-sum">' +
     [["used",d.used,'"השתמשתי"'],["n",d.total,"תשובות"],["avg",(d.avgAll ? d.avgAll.toFixed(1) : "·"),"דירוג ממוצע ("+d.ratedN+")"]].map(function(x){
       return '<button type="button" class="sumbtn" aria-pressed="'+(FBK_S===x[0])+'" onclick="FBK_S=\''+x[0]+'\';drawFeedback()"><b>'+x[1]+'</b><span>'+x[2]+'</span></button>'; }).join("") + '</div>' +
-    '<p class="hint">הפידבק אנונימי. תרגול עם פחות מ-'+d.minGroup+' תשובות, או פחות מ-'+d.minGroup+' דירוגים, לא מוצג בנפרד כדי לשמור על האנונימיות.</p>';
-  /* ההערות הכתובות בראש הלשונית (13.12.2026, הכרעת שחף): לפני כן הן ישבו בתחתית, אחרי רשימת הקליקים, ונראה כאילו אין בכלל.
-     הערה על תרגול עם פחות מ-minGroup תשובות נשארת בלי שם התרגול, כמו קודם */
-  var named = items.filter(function(t){ return t.notes && t.notes.length; });
-  var nNotes = named.reduce(function(s,t){ return s + t.notes.length; }, 0) + (d.smallNotes||[]).length;
+    '<p class="hint">הפידבק אנונימי. במספרים, תרגול עם פחות מ-'+d.minGroup+' תשובות, או פחות מ-'+d.minGroup+' דירוגים, לא מוצג בנפרד. ההערות הכתובות מופיעות תמיד עם שם התרגול.</p>';
+  /* ההערות הכתובות בראש הלשונית, כל אחת תחת שם התרגול שעליו נכתבה (13.12.2026, בקשת חן ושני דרך שחף).
+     notesBy מגיע מהשרת; בלעדיו (שרת ישן) נופלים להערות בלי שם */
+  var groups = d.notesBy || [];
+  if(!d.notesBy){
+    items.forEach(function(t){ if(t.notes && t.notes.length) groups.push({title:t.title, notes:t.notes}); });
+    if((d.smallNotes||[]).length) groups.push({title:"תרגולים נוספים", notes:d.smallNotes});
+  }
+  var nNotes = groups.reduce(function(s,g){ return s + g.notes.length; }, 0);
   h += '<h3>הערות מהצוות ('+nNotes+')</h3>';
   if(!nNotes) h += '<p class="hint">עוד לא נכתבו הערות.</p>';
-  named.forEach(function(t){
-    h += '<p class="s"><b>'+esc(t.title)+'</b></p>' + t.notes.map(function(x){ return '<p class="s">• '+esc(x)+'</p>'; }).join("");
+  groups.forEach(function(g){
+    h += '<p class="s" style="margin-top:10px"><b>'+esc(g.title)+'</b></p>' + g.notes.map(function(x){ return '<p class="s">• '+esc(x)+'</p>'; }).join("");
   });
-  if((d.smallNotes||[]).length){
-    if(named.length) h += '<p class="s"><b>על תרגולים עם פחות מ-'+d.minGroup+' תשובות</b> (בלי שם התרגול, לשמירה על האנונימיות)</p>';
-    else h += '<p class="hint">כל ההערות כרגע על תרגולים עם פחות מ-'+d.minGroup+' תשובות, ולכן הן מוצגות בלי שם התרגול.</p>';
-    h += d.smallNotes.map(function(x){ return '<p class="s">• '+esc(x)+'</p>'; }).join("");
-  }
   h += '<h3>לפי תרגול</h3>';
   h += items.length ? items.map(function(t){
     var bits = [t.n+' תשובות', t.used+' השתמשו'];
