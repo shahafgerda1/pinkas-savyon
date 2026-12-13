@@ -78,6 +78,10 @@ body.playing .hiderow{visibility:hidden}
 .mh li.none .tt{font-weight:400}
 .mh .mo{font-size:13px;color:#8A6408;font-weight:600}
 .starthere{display:flex;flex-direction:column;gap:8px}
+.maindecks{display:flex;flex-direction:column;gap:10px;background:var(--soft);border:2px solid var(--brand);border-radius:var(--r);padding:12px}
+.maindecks .k{font-family:Rubik,sans-serif;font-size:16px;font-weight:700;color:var(--brand)}
+.maindecks .card{box-shadow:0 2px 8px rgba(84,7,143,.18)}
+.maindecks .badge{background:var(--brand);color:#fff}
 .starthere .k{font-size:13px;font-weight:700;color:#8A6408}
 .stepnote{background:#FFFBF2;border-inline-start:4px solid #D9A51C;border-radius:12px;padding:10px 14px;white-space:pre-line}
 .sub2{font-size:18px;margin-top:6px}
@@ -491,12 +495,43 @@ function docCards(list){
   return out;
 }
 function cardsHtml(list){ return docCards(list).map(cardHtml).join(''); }
+/* המצגות המרכזיות תמיד ראשונות ובולטות (13.12.2026, בקשת שחף: "המצגות של בית צעירים, חטיבה וביניים צריכות תמיד
+   להיות ראשונות"). מצגת מרכזית היא מצגת שהצוות המוביל העלה (מזהה grp_) לבית אחד, לפי השכבה או לפי שם המסמך.
+   הסדר: צעירים, ביניים, חטיבה, ואחריהן מדריכי המורה שלהן באותו סדר. השאר נשאר בסדר שהיה. */
+const HOUSE_ORDER = ['צעירים','ביניים','חטיבה'];
+function cardHouse(c){
+  const n = String((c._doc!=null ? c.title : '') || '');
+  if(/חטיב/.test(n)) return 'חטיבה';
+  if(/ביניים/.test(n)) return 'ביניים';
+  if(/צעירים/.test(n)) return 'צעירים';
+  return (c.houses||[]).length===1 && HOUSE_ORDER.includes(c.houses[0]) ? c.houses[0] : '';
+}
+function houseName(h){ return h==='חטיבה' ? 'חטיבה' : 'בית '+h; }
+function splitMain(list){
+  const main = [], rest = [];
+  docCards(list).forEach(c=>{
+    const h = String(c.id).startsWith('grp_') && c.type==='deck' ? cardHouse(c) : '';
+    if(h) main.push(Object.assign({}, c, {_house:h})); else rest.push(c);
+  });
+  const k = c => (c._guide ? 10 : 0) + HOUSE_ORDER.indexOf(c._house);
+  main.sort((a,b)=>k(a)-k(b));
+  return {main, rest};
+}
+function mainDecksHtml(main){
+  if(!main.length) return '';
+  return `<section class="maindecks" aria-label="המצגות המרכזיות לכל בית"><span class="k">המצגות המרכזיות לכל בית</span><div class="grid">${main.map(cardHtml).join('')}</div></section>`;
+}
+/* רשימה רגילה של כרטיסים, עם המצגות המרכזיות בראש */
+function listWithMain(list, more){
+  const sp = splitMain(list);
+  return `${mainDecksHtml(sp.main)}${sp.main.length&&sp.rest.length?`<span class="hint">${more}</span>`:''}${sp.rest.length?`<div class="grid">${sp.rest.map(cardHtml).join('')}</div>`:''}`;
+}
 function cardHtml(p){
   const door = doorOf(p.door);
   const src = imgSrc(p);
   const href = '#/p/'+esc(p.id)+(p._doc!=null ? '?d='+p._doc : '');
   if(src){
-    const badge = p._guide ? 'מדריך למורה' : p.type==='deck' ? 'מצגת' : (p.docs&&p.docs.length>1 ? p.docs.length+' דפים' : '');
+    const badge = (p._guide ? 'מדריך למורה' : p.type==='deck' ? 'מצגת' : (p.docs&&p.docs.length>1 ? p.docs.length+' דפים' : '')) + (p._house ? ' · '+houseName(p._house) : '');
     return `<a class="card" href="${href}">
       <span class="ph"><img loading="lazy" decoding="async" src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'">${badge?`<span class="badge">${badge}</span>`:''}${markTag(p)}</span>
       <span class="tt">${esc(p.title)}</span>${p.note?`<span class="warnTag">שימו לב</span>`:''}</a>`;
@@ -655,7 +690,7 @@ function renderTopic(tid){
     ${filterLine()}
     ${t.description?`<p class="desc">${esc(t.description)}</p>`:''}
     ${t&&t.materials&&t.materials.length?`<div class="mats"><b>מהחומרים הסגולים:</b>${t.materials.map(m=>`<a class="chip" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.name)}</a>`).join('')}</div>`:''}
-    ${list.length?`<div class="grid">${cardsHtml(list)}</div>`:`<div class="empty-note">אין כאן תרגולים מהסוג שנבחר.</div>`}
+    ${list.length?listWithMain(list,'ועוד כאן'):`<div class="empty-note">אין כאן תרגולים מהסוג שנבחר.</div>`}
   </main>`;
 }
 function renderBoger(n, item){
@@ -675,7 +710,7 @@ function renderBoger(n, item){
       <a class="chip" href="#/boger/${n}" aria-current="${!item}">הכול <span class="c">${inPart.length}</span></a>
       ${counts.filter(x=>x.n).map(x=>`<a class="chip" href="#/boger/${n}?i=${x.k}" aria-current="${item===x.k}">${esc(x.txt)} <span class="c">${x.n}</span></a>`).join('')}
     </nav>
-    ${list.length?`<div class="grid">${cardsHtml(list)}</div>`:`<div class="empty-note">אין כאן תרגולים מהסוג שנבחר.</div>`}
+    ${list.length?listWithMain(list,'ועוד כאן'):`<div class="empty-note">אין כאן תרגולים מהסוג שנבחר.</div>`}
   </main>`;
   const on = app.querySelector('.chips.scroll [aria-current="true"]');
   if(on && item){ const box=on.parentElement; box.scrollLeft += on.getBoundingClientRect().left - box.getBoundingClientRect().left - 16; }
@@ -822,6 +857,7 @@ function renderStep(i){
   list = chosen ? decksFirst(list) : sortForMode(list);
   const starter = chosen && live.starter ? list.find(p=>p.id===live.starter) : null;
   const rest = starter ? list.filter(p=>p!==starter) : list;
+  const sp = splitMain(rest);
   const mo = stepMonths(st).map(m=>MONTH_NAME[m]).join(', ');
   const prev = order[pos-1], next = order[pos+1];
   app.innerHTML = `<main class="wrap" id="main">
@@ -830,8 +866,9 @@ function renderStep(i){
       <div class="m">המהלך השנתי · ${esc(st.domain)} · שלב ${pos+1} מתוך ${order.length}${mo?` · ${esc(mo)}`:''} · ${(k=>k>list.length?`${k} פריטים (${list.length} תרגולים, חלקם עם מצגת ומדריך לכל בית)`:`${list.length} תרגולים`)(docCards(list).length)}</div></div>
     ${live && live.note ? `<div class="stepnote">${esc(live.note)}</div>` : ''}
     ${filterLine()}
+    ${mainDecksHtml(sp.main)}
     ${starter ? `<section class="starthere" aria-label="מתחילים כאן"><span class="k">מתחילים כאן</span><div class="grid">${cardsHtml([starter])}</div></section>` : ''}
-    ${rest.length ? `${starter?'<span class="hint">ועוד בשלב הזה</span>':''}<div class="grid">${cardsHtml(rest)}</div>` : (starter ? '' : `<div class="empty-note">${live && live.missing ? 'צוות השפה הקשובה מחפש תרגול מתאים לשלב הזה.' : 'עוד אין באתר תרגולים לשלב הזה.'} אפשר להוסיף דרך "הוספת תרגול".</div>`)}
+    ${rest.length ? `${(starter||sp.main.length)&&sp.rest.length?'<span class="hint">ועוד בשלב הזה</span>':''}${sp.rest.length?`<div class="grid">${sp.rest.map(cardHtml).join('')}</div>`:''}` : (starter ? '' : `<div class="empty-note">${live && live.missing ? 'צוות השפה הקשובה מחפש תרגול מתאים לשלב הזה.' : 'עוד אין באתר תרגולים לשלב הזה.'} אפשר להוסיף דרך "הוספת תרגול".</div>`)}
     <nav class="row stepnav" aria-label="שלבי המהלך">
       ${prev?`<a class="btn ghost" href="#/step/${prev.i}">→ ${esc(prev.t)}</a>`:''}
       ${next?`<a class="btn ghost" href="#/step/${next.i}">${esc(next.t)} ←</a>`:''}
