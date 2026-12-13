@@ -1864,6 +1864,21 @@ function drawFeedback(){
     [["used",d.used,'"השתמשתי"'],["n",d.total,"תשובות"],["avg",(d.avgAll ? d.avgAll.toFixed(1) : "·"),"דירוג ממוצע ("+d.ratedN+")"]].map(function(x){
       return '<button type="button" class="sumbtn" aria-pressed="'+(FBK_S===x[0])+'" onclick="FBK_S=\''+x[0]+'\';drawFeedback()"><b>'+x[1]+'</b><span>'+x[2]+'</span></button>'; }).join("") + '</div>' +
     '<p class="hint">הפידבק אנונימי. תרגול עם פחות מ-'+d.minGroup+' תשובות, או פחות מ-'+d.minGroup+' דירוגים, לא מוצג בנפרד כדי לשמור על האנונימיות.</p>';
+  /* ההערות הכתובות בראש הלשונית (13.12.2026, הכרעת שחף): לפני כן הן ישבו בתחתית, אחרי רשימת הקליקים, ונראה כאילו אין בכלל.
+     הערה על תרגול עם פחות מ-minGroup תשובות נשארת בלי שם התרגול, כמו קודם */
+  var named = items.filter(function(t){ return t.notes && t.notes.length; });
+  var nNotes = named.reduce(function(s,t){ return s + t.notes.length; }, 0) + (d.smallNotes||[]).length;
+  h += '<h3>הערות מהצוות ('+nNotes+')</h3>';
+  if(!nNotes) h += '<p class="hint">עוד לא נכתבו הערות.</p>';
+  named.forEach(function(t){
+    h += '<p class="s"><b>'+esc(t.title)+'</b></p>' + t.notes.map(function(x){ return '<p class="s">• '+esc(x)+'</p>'; }).join("");
+  });
+  if((d.smallNotes||[]).length){
+    if(named.length) h += '<p class="s"><b>על תרגולים עם פחות מ-'+d.minGroup+' תשובות</b> (בלי שם התרגול, לשמירה על האנונימיות)</p>';
+    else h += '<p class="hint">כל ההערות כרגע על תרגולים עם פחות מ-'+d.minGroup+' תשובות, ולכן הן מוצגות בלי שם התרגול.</p>';
+    h += d.smallNotes.map(function(x){ return '<p class="s">• '+esc(x)+'</p>'; }).join("");
+  }
+  h += '<h3>לפי תרגול</h3>';
   h += items.length ? items.map(function(t){
     var bits = [t.n+' תשובות', t.used+' השתמשו'];
     if(t.notyet) bits.push(t.notyet+' עוד לא'); if(t.na) bits.push(t.na+' לא מתאים');
@@ -1872,11 +1887,10 @@ function drawFeedback(){
     return '<div class="uitem"><div class="bd"><span class="t">'+esc(t.title)+(t.avg ? ' · '+t.avg.toFixed(1)+' ★' : '')+'</span>' +
       '<span class="s">'+(ck.length ? 'ב-'+d.days+' הימים האחרונים: '+ck.join(' · ') : 'אין קליקים ב-'+d.days+' הימים האחרונים')+'</span>' +
       (t.n ? '<span class="s">'+bits.join(' · ')+'</span>' : '') +
-      t.notes.map(function(x){ return '<span class="s">• '+esc(x)+'</span>'; }).join("") + '</div></div>';
+      '</div></div>';
   }).join("") : '<p class="hint">עוד אין תרגול עם מספיק תשובות להצגה נפרדת.</p>';
   if(d.small){
-    h += '<p class="hint">עוד '+d.small+' תשובות על תרגולים עם פחות מ-'+d.minGroup+' תשובות כל אחד נספרות בסיכום בלבד.</p>';
-    if(d.smallNotes.length) h += '<h3>הערות נוספות</h3>' + d.smallNotes.map(function(x){ return '<p class="s">• '+esc(x)+'</p>'; }).join("");
+    h += '<p class="hint">עוד '+d.small+' תשובות על תרגולים עם פחות מ-'+d.minGroup+' תשובות כל אחד נספרות בסיכום בלבד. ההערות שלהן למעלה.</p>';
   }
   h += '<div class="row"><a class="btn3" style="display:inline-flex;align-items:center;text-decoration:none" href="'+esc(d.sheetUrl)+'" target="_blank">הגיליון המלא</a></div>';
   $("fbk").innerHTML = h;
