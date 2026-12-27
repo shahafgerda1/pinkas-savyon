@@ -457,6 +457,7 @@ function render(){
   else if(parts[0]==='topic' && topicOf(parts[1])) renderTopic(parts[1]);
   else if(parts[0]==='step' && stepOf(+parts[1])) renderStep(+parts[1]);
   else if(parts[0]==='boger' && /^[1-6]$/.test(parts[1]||'')) renderBoger(+parts[1], q.get('i')||'');
+  else if(parts[0]==='pedagogy') renderPedagogy();
   else if(parts[0]==='negishut') renderA11y();
   else if(parts[0]==='mine') renderMine();
   else renderCover();
@@ -602,6 +603,7 @@ function renderCover(){
           ${[['boger','לפי בוגר סביון'],['topics','לפי נושא'],['me','בשבילי']].map(b=>`<button type="button" data-by="${b[0]}" aria-pressed="${PREF.by===b[0]}">${b[1]}</button>`).join('')}
         </div>
         <div class="tabpanel">${coverBrowse(vis)}</div>
+        ${pedagogyLink(vis)}
       </div>
     </section>
     <section class="sect" aria-labelledby="h-filt">
@@ -691,6 +693,22 @@ function renderTopic(tid){
     ${t.description?`<p class="desc">${esc(t.description)}</p>`:''}
     ${t&&t.materials&&t.materials.length?`<div class="mats"><b>מהחומרים הסגולים:</b>${t.materials.map(m=>`<a class="chip" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.name)}</a>`).join('')}</div>`:''}
     ${list.length?listWithMain(list,'ועוד כאן'):`<div class="empty-note">אין כאן תרגולים מהסוג שנבחר.</div>`}
+  </main>`;
+}
+/* פדגוגיה מודעת (27.12.2026): סימון נוסף על תרגול של הצוות, לצד הדלת והנושא.
+   הכניסה בכריכה מופיעה רק כשיש תרגול מסומן */
+function pedagogyLink(vis){
+  const n = vis.filter(p=>p.pedagogy).length;
+  return n ? `<div class="chips" style="margin-top:14px"><a class="chip" href="#/pedagogy">פדגוגיה מודעת <span class="c">${n}</span></a></div>` : '';
+}
+function renderPedagogy(){
+  const list = sortForMode(D.practices.filter(p=>p.pedagogy && visible(p)));
+  app.innerHTML = `<main class="wrap" id="main">
+    ${homeWing()}${backLink('#/','חזרה לכריכה')}
+    <div class="dhead"><span class="bar" style="background:var(--brand)"></span><h1>פדגוגיה מודעת</h1>
+      <div class="m">${list.length===1?'תרגול אחד':list.length+' תרגולים'}</div></div>
+    ${filterLine()}
+    ${list.length?listWithMain(list,'ועוד כאן'):`<div class="empty-note">אין כאן תרגולים להצגה כרגע.</div>`}
   </main>`;
 }
 function renderBoger(n, item){
@@ -1008,7 +1026,7 @@ function renderSearch(qs){
   const words = norm(qs).split(/\s+/).filter(Boolean);
   const hits = !words.length ? [] : D.practices.filter(p=>inMode(p)).filter(p=>{
     const F = p.full||{};
-    const hay = finals(norm([p.title,p.what,p.note,F.goal,F.prep,F.text,F.closing,F.tip,[].concat(F.steps||[],F.questions||[]).join(' '),(topicOf(p.topic)||{}).title,doorOf(p.door).title,TYPE_LABEL[p.type],p.layer].join(' ')));
+    const hay = finals(norm([p.title,p.what,p.note,F.goal,F.prep,F.text,F.closing,F.tip,[].concat(F.steps||[],F.questions||[]).join(' '),(topicOf(p.topic)||{}).title,doorOf(p.door).title,TYPE_LABEL[p.type],p.layer,p.pedagogy?'פדגוגיה מודעת':''].join(' ')));
     return words.every(w=>wordHit(hay,w));
   });
   const inTitle = p=>words.every(w=>wordHit(finals(norm(p.title)),w))?1:0;
@@ -1035,6 +1053,7 @@ function tagsHtml(p){
   if(p.layer && p.type!=='activity') t.push(`<span class="tag">${esc(p.layer)}</span>`);
   const aud = (p.audience||[]).map(a=>({class:'לכיתה',student:'לתלמיד אחד',staff:'לצוות'}[a])).filter(Boolean);
   if(aud.length && !(aud.length===1 && p.layer==='צוות')) t.push(`<span class="tag">${aud.join(' / ')}</span>`);
+  if(p.pedagogy) t.push(`<a class="tag" href="#/pedagogy">פדגוגיה מודעת</a>`);
   const bg = bogerOf(p).map(bogerItem).filter(Boolean);
   const bgTags = bg.length ? `<div class="tags" aria-label="בוגר סביון">${bg.map(x=>`<a class="tag" href="#/boger/${x.cat.n}?i=${x.cat.n}-${x.cat.items.indexOf(x.text)+1}"><span class="dot" style="background:${x.cat.color}"></span>${esc(x.text)}</a>`).join('')}</div>` : '';
   return `<div class="tags">${t.join('')}</div>${bgTags}`;
@@ -1588,7 +1607,7 @@ function applyAdds(rows){
       title:a.title||'', what:a.explanation||'', img:a.img||'', file:a.file||(docs[0]&&docs[0].file)||'',
       docs: docs.length>1 ? docs : null, audio:a.audio||'', full:full,
       layer:a.layer||'', houses:LAYER_HOUSES[a.layer]||[], audience:a.audience||[], minutes:a.minutes||'',
-      why:a.why||'', by:a.by||'', approvedBy:a.approvedBy||'', note:a.note||'', editedBy:a.editedBy||''});
+      why:a.why||'', by:a.by||'', approvedBy:a.approvedBy||'', note:a.note||'', editedBy:a.editedBy||'', pedagogy:!!a.pedagogy});
   });
   if(SIVUG) applySivug(SIVUG);
   render();

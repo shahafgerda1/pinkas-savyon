@@ -257,8 +257,8 @@ var DOOR_FALLBACK = [
 /* הטופס כולו במקום אחד, כדי שבנייה מחדש של המסך לא תמחק מה שנכתב */
 var F = null;
 function newForm(){
-  F = {type:"", week:"", title:"", explanation:"", door:0, topicId:"", topicTitle:"", audience:[], minutes:"", layer:"",
-       text:"", caution:"", hideName:false, consent:false, files:[], audio:null, group:{id:null, done:0}};
+  F = {type:"", weeks:[], title:"", explanation:"", door:0, topicId:"", topicTitle:"", audience:[], minutes:"", layer:"",
+       text:"", caution:"", hideName:false, pedagogy:false, consent:false, files:[], audio:null, group:{id:null, done:0}};
 }
 newForm();
 var MAX_FILES = 10, MAX_AUDIO_MB = 25, MAX_PPT_MB = 25;
@@ -741,7 +741,7 @@ function renderNew(){
     '</div></div>';
 
   if(t){
-    if(t === "deck") h += weekStep(++k);
+    h += weekStep(++k);  /* לכל הסוגים, ואפשר כמה שבועות: השרת דורש זאת מ-13.12.2026 */
     if(audio){
       h += '<div class="step"><h3>'+(++k)+'. ההקלטה</h3>' +
         '<div class="rec"><button type="button" class="big'+(REC.on?' on':'')+'" id="recBtn" onclick="toggleRec()">'+(REC.on?'עצירה':'להקליט עכשיו')+'</button>' +
@@ -763,7 +763,7 @@ function renderNew(){
       '<label class="f">שם התרגול<input type="text" id="ftitle" maxlength="80" value="'+esc(F.title)+'"></label>' +
       '<label class="f">מה עושים בו, במשפט אחד<input type="text" id="fexpl" maxlength="300" value="'+esc(F.explanation)+'"></label></div>' +
 
-      '<div class="step"><h3>'+(++k)+'. לאן זה שייך?</h3><p class="hint">'+(F.week && F.door && weekById(F.week) && weekById(F.week).door === F.door ? 'מולא לפי התרגול השבועי שבחרת. אפשר לשנות.' : 'מה התרגול עוזר לעשות')+'</p>' +
+      '<div class="step"><h3>'+(++k)+'. לאן זה שייך?</h3><p class="hint">'+(F.weeks.length && F.door && weekById(F.weeks[0]) && weekById(F.weeks[0]).door === F.door ? 'מולא לפי התרגול השבועי שבחרת. אפשר לשנות.' : 'מה התרגול עוזר לעשות')+'</p>' +
       '<div class="doors" role="group" aria-label="דלת">' + doors().map(function(d){
         return '<button type="button" class="chip" aria-pressed="'+(F.door===d.n)+'" onclick="setDoor('+d.n+')"><span class="dot" style="background:'+d.color+'"></span>'+esc(d.title)+'</button>';
       }).join("") + '</div>' +
@@ -774,6 +774,7 @@ function renderNew(){
       '<p class="hint">שכבת גיל</p><div class="chips" role="group" aria-label="שכבת גיל">' +
         LAYERS.map(function(l){ return '<button type="button" class="chip" aria-pressed="'+(F.layer===l)+'" onclick="setLayer(\''+l+'\')">'+l+'</button>'; }).join("") + '</div>' +
       '<label class="f">שימו לב (לא חובה)<textarea id="fcaution" maxlength="600" placeholder="עיניים עצומות, מגע, שיתוף אישי מול הכיתה, אובדן, אוכל או אש? כתבו כאן מה המורה צריכה לדעת לפני שמתחילה.">'+esc(F.caution)+'</textarea></label>' +
+      '<label class="check"><input type="checkbox" id="fped"'+(F.pedagogy?' checked':'')+' onchange="F.pedagogy=this.checked"> שייך גם לפדגוגיה מודעת</label>' +
       '<label class="check"><input type="checkbox" id="fhide"'+(F.hideName?' checked':'')+' onchange="F.hideName=this.checked"> בלי השם שלי באתר (הצוות המוביל עדיין רואה מי העלה)</label>' +
       '<label class="check"><input type="checkbox" id="fconsent"'+(F.consent?' checked':'')+' onchange="F.consent=this.checked"> אין בתרגול שם, קול או תמונה של תלמיד</label>' +
       '</div>' +
@@ -791,6 +792,7 @@ function syncForm(){
   if($("fconsent")) F.consent = $("fconsent").checked;
   if($("fcaution")) F.caution = $("fcaution").value;
   if($("fhide")) F.hideName = $("fhide").checked;
+  if($("fped")) F.pedagogy = $("fped").checked;
   Array.prototype.forEach.call(document.querySelectorAll("#files .dn"), function(inp){
     var i = Number(inp.dataset.i); if(F.files[i]) F.files[i].name = inp.value;
   });
@@ -799,24 +801,33 @@ function syncForm(){
 function weeks(){ return (META && META.weeks) || []; }
 function weekById(v){ return weeks().filter(function(w){ return w.from === v; })[0]; }
 function weekStep(n){
-  var list = weeks();
-  var h = '<div class="step" id="weekStep"><h3>'+n+'. לאיזה תרגול שבועי המצגת?</h3>' +
-    '<p class="hint">כך המצגת תגיע לשבוע הנכון באתר. אלה ארבעת השבועות הקרובים.</p>';
+  var list = weeks(), what = F.type === "deck" ? "המצגת" : "התרגול";
+  var h = '<div class="step" id="weekStep"><h3>'+n+'. לאיזה תרגול שבועי '+what+'?</h3>' +
+    '<p class="hint">כך '+what+' '+(F.type === "deck" ? "תגיע" : "יגיע")+' לשבוע הנכון באתר. אלה ארבעת השבועות הקרובים, ואפשר לבחור יותר מאחד.</p>';
   if(!META) return h + '<p class="hint">טוען את השבועות...</p></div>';
-  h += '<div class="weeks" role="radiogroup" aria-label="התרגול השבועי">' + list.map(function(w){
-    return '<button type="button" class="wk" role="radio" aria-checked="'+(F.week===w.from)+'" onclick="setWeek(\''+w.from+'\')">' +
+  h += '<div class="weeks" role="group" aria-label="התרגול השבועי">' + list.map(function(w){
+    return '<button type="button" class="wk" role="checkbox" aria-checked="'+(F.weeks.indexOf(w.from)>=0)+'" onclick="toggleWeek(\''+w.from+'\')">' +
       '<span class="wt">'+esc(w.title)+'</span><span class="wd">'+(w.now?'השבוע · ':'')+esc(w.when)+'</span></button>';
   }).join("") +
-    '<button type="button" class="wk none" role="radio" aria-checked="'+(F.week==="none")+'" onclick="setWeek(\'none\')"><span class="wt">לא לתרגול שבועי מסוים</span></button></div>';
+    '<button type="button" class="wk none" role="checkbox" aria-checked="'+(F.weeks.indexOf("none")>=0)+'" onclick="toggleWeek(\'none\')"><span class="wt">לא לתרגול שבועי מסוים</span></button></div>';
   if(!list.length) h += '<p class="hint">לא הצלחתי לקרוא כרגע את רשימת השבועות מהאתר.</p>';
-  var sw = weekById(F.week);
-  if(sw && sw.leadNote) h += '<div class="note"><b>מהצוות המוביל, למי שבונה את המצגת:</b> ' + esc(sw.leadNote) + '</div>';
+  F.weeks.forEach(function(v){
+    var sw = weekById(v);
+    if(sw && sw.leadNote) h += '<div class="note"><b>מהצוות המוביל, '+esc(sw.title)+':</b> ' + esc(sw.leadNote) + '</div>';
+  });
   return h + '</div>';
 }
-function setWeek(v){
-  syncForm(); F.week = v;
-  /* הדלת והנושא של השבוע מוצעים רק כשעוד לא נבחרו, ואפשר לשנות */
-  var w = weekById(v);
+/* בחירה מרובה. "לא לתרגול שבועי מסוים" מבטל את השבועות, ושבוע מבטל אותו */
+function toggleWeek(v){
+  syncForm();
+  if(v === "none") F.weeks = F.weeks.indexOf("none") >= 0 ? [] : ["none"];
+  else {
+    F.weeks = F.weeks.filter(function(x){ return x !== "none"; });
+    var i = F.weeks.indexOf(v);
+    if(i >= 0) F.weeks.splice(i, 1); else F.weeks.push(v);
+  }
+  /* הדלת והנושא של השבוע הראשון שנבחר מוצעים רק כשעוד לא נבחרו, ואפשר לשנות */
+  var w = weekById(F.weeks[0]);
   if(w && w.door && !F.door){ F.door = w.door; F.topicId = w.topicId; F.topicTitle = w.topicTitle; }
   renderNew();
 }
@@ -958,8 +969,8 @@ function setAudio(blob, label, ext){
 
 /* ── שליחה ── מסמך אחרי מסמך. כשלון באמצע משאיר את מה שעלה וממשיך משם. */
 function formObj(){
-  return {type:F.type, week:F.type==="deck"?F.week:"", title:F.title, explanation:F.explanation, door:F.door, topicId:F.topicId,
-          audience:F.audience, minutes:F.minutes, layer:F.layer, text:F.text, caution:F.caution, hideName:F.hideName, consent:F.consent,
+  return {type:F.type, weeks:F.weeks, week:F.weeks[0]||"", title:F.title, explanation:F.explanation, door:F.door, topicId:F.topicId,
+          audience:F.audience, minutes:F.minutes, layer:F.layer, text:F.text, caution:F.caution, hideName:F.hideName, pedagogy:F.pedagogy, consent:F.consent,
           hasFiles: F.files.length > 0 || !!F.audio};
 }
 /* מה שעוד לא עלה. קובץ שעלה נשאר ברשימה עם סימון, כדי שרואים מה כבר נשמר. */
@@ -971,8 +982,8 @@ function uploads(){
 function submitNew(){
   syncForm();
   var t = F.type;
-  if(t === "deck" && !F.week && !F.group.id){
-    showErr({message:"צריך לבחור לאיזה תרגול שבועי המצגת."});
+  if(!F.weeks.length && !F.group.id){
+    showErr({message:"צריך לבחור לאיזה תרגול שבועי "+(t === "deck" ? "המצגת" : "התרגול")+", או \"לא לתרגול שבועי מסוים\"."});
     if($("weekStep")) $("weekStep").scrollIntoView({behavior:"smooth", block:"center"});
     return;
   }
@@ -1008,7 +1019,7 @@ function finishNew(){
   srv("apiSubmitDone", function(){}, [auth(), F.group.id], function(){});
   newForm();
   renderNew();
-  notify("התרגול נשלח לצוות מוביל השפה הקשובה. כשמישהי מהן תאשר, הוא יופיע באתר, ותקבלו על כך מייל.", {title:"נשלח, תודה!"});
+  notify("התרגול נשלח לצוות מוביל השפה הקשובה. כשמישהי מהן תאשר, הוא יופיע באתר, ותקבלו על כך מייל. עד האישור אפשר לבטל את ההעלאה בלשונית \"התרגולים שלי\".", {title:"נשלח, תודה!"});
 }
 
 /* ── התרגולים שלי ─────────────────────────────────────────── */
@@ -1032,6 +1043,7 @@ function renderMine(){
         '<span class="t">'+esc(r.title)+'</span>' +
         '<span class="s">'+esc(r.typeLabel)+' · '+esc(r.ts)+(r.mine?'':' · '+esc(r.by))+'</span>' +
         (r.week ? '<span class="s">לתרגול השבועי: '+esc(r.week)+'</span>' : '') +
+        (r.pedagogy ? '<span class="s">פדגוגיה מודעת</span>' : '') +
         '<span>'+statusPill(r.status)+(r.status==="פורסם"&&r.approvedBy?' <span class="s">אושר על ידי '+esc(r.approvedBy)+'</span>':'')+'</span>' +
         (r.status==="הוחזר"&&r.note ? '<div class="note"><b>'+esc(r.approvedBy)+':</b> '+esc(r.note)+'</div>' : '') +
         ((r.docs||[]).length > 1 ? '<div class="s">' + r.docs.map(function(d, i){
@@ -1039,7 +1051,8 @@ function renderMine(){
             ' <button class="btn3" onclick="delDoc(\''+d.id+'\')">הסרת המסמך</button></div>';
         }).join("") + '</div>' : '') +
         '<div class="acts">'+(r.canEdit!==false?'<button class="btn3" onclick="editOne(\''+r.id+'\')">'+(r.status==="הוחזר"?"תיקון ושליחה מחדש":"עריכה")+'</button>':'') +
-        '<button class="btn3" onclick="delOne(\''+r.id+'\')">הסרה</button></div>' +
+        (r.mine && r.status==="ממתין לאישור" ? '<button class="btn3" onclick="cancelOne(\''+r.id+'\')">ביטול ההעלאה</button></div>'
+          : '<button class="btn3" onclick="delOne(\''+r.id+'\')">הסרה</button></div>') +
         '</div></div>';
     }).join("");
   }, [auth()]);
@@ -1054,6 +1067,7 @@ function editOne(id){
     '<label class="f">משך בדקות<input type="text" id="eM" value="'+esc(r.minutes)+'"></label>' +
     '<label class="f">שימו לב<textarea id="eC" maxlength="600">'+esc(r.caution||'')+'</textarea></label>' +
     '<label class="check"><input type="checkbox" id="eH"'+(r.hideName?' checked':'')+'> בלי השם באתר</label>' +
+    '<label class="check"><input type="checkbox" id="eP"'+(r.pedagogy?' checked':'')+'> שייך גם לפדגוגיה מודעת</label>' +
     (!r.mine ? '<p class="hint">'+esc(r.by)+' תקבל מייל עם מה ששונה, ובאתר ייכתב שהתרגול נערך על ידך.</p>' : '') +
     (r.docs.length > 1 ? '<p class="hint">הקבצים: '+r.docs.length+'. להסרת קובץ אחד יש כפתור "הסרת המסמך" ברשימה.</p>' : '') +
     (back ? '<p class="warn">שמירה תחזיר את התרגול לאישור של הצוות המוביל.</p>' : '') +
@@ -1064,7 +1078,7 @@ function editOne(id){
 }
 function saveOne(id){
   var r = mineById(id);
-  var f = {title:$("eT").value, explanation:$("eE").value, minutes:$("eM").value, caution:$("eC").value, hideName:$("eH").checked};
+  var f = {title:$("eT").value, explanation:$("eE").value, minutes:$("eM").value, caution:$("eC").value, hideName:$("eH").checked, pedagogy:$("eP").checked};
   if($("eX")) f.text = $("eX").value;
   srv("apiUpdate", function(res){ closeSheet(); renderMine();
     notify(res.pending ? "נשמר, והתרגול חזר לאישור." : "השינוי נשמר."); }, [auth(), id, f]);
@@ -1073,6 +1087,13 @@ function delDoc(id){
   askConfirm("המסמך יורד מהפנקס, ושאר המסמכים בתרגול נשארים. הקובץ נשאר בדרייב ואפשר להחזיר אותו.", function(){
     srv("apiDeleteDoc", function(res){ renderMine(); notify(res && res.left ? "המסמך הוסר." : "המסמך הוסר, ואיתו התרגול."); }, [auth(), id]);
   }, {title:"להסיר את המסמך?", yes:"להסיר"});
+}
+/* ביטול לפני האישור: השרת עוצר אם בינתיים כבר הוחלט על התרגול */
+function cancelOne(id){
+  var r = mineById(id); if(!r) return;
+  askConfirm('"'+r.title+'" יורד מתור האישור ולא יפורסם. הקבצים נשארים בדרייב ואפשר להחזיר אותם.', function(){
+    srv("apiDelete", function(){ renderMine(); notify("ההעלאה בוטלה."); }, [auth(), id, true]);
+  }, {title:"לבטל את ההעלאה?", yes:"לבטל את ההעלאה", no:"להשאיר"});
 }
 function delOne(id){
   askConfirm("התרגול יורד מהאתר. הקבצים נשארים בדרייב ואפשר להחזיר אותם.", function(){
@@ -1111,7 +1132,7 @@ function rvCard(r){
     (r.week ? '<span class="s"><b>לתרגול השבועי:</b> '+esc(r.week)+'</span>' : '') +
     '<p style="margin:0">'+esc(r.explanation)+'</p>' +
     '<div class="tags">'+(door?'<span class="tag">'+esc(door.title)+'</span>':'')+(r.topicTitle?'<span class="tag">'+esc(r.topicTitle)+'</span>':'') +
-      aud.map(function(a){ return '<span class="tag">'+a+'</span>'; }).join("")+(r.layer?'<span class="tag">'+esc(r.layer)+'</span>':'')+'</div>' +
+      aud.map(function(a){ return '<span class="tag">'+a+'</span>'; }).join("")+(r.layer?'<span class="tag">'+esc(r.layer)+'</span>':'')+(r.pedagogy?'<span class="tag">פדגוגיה מודעת</span>':'')+'</div>' +
     (prev ? '<div class="prev">'+prev+'</div>' : '') +
     (r.text ? '<div class="text">'+esc(r.text)+'</div>' : '') +
     (r.mine ? '<p class="warn">זה תרגול שהעלית. מישהי אחרת מהצוות המוביל תאשר אותו.</p>' :
